@@ -105,7 +105,7 @@ async def test_project(dut):
 
 	# Initialize all registers to zero
 	await reg_write(dut, 4*9+2, 0) # cfg
-	for i in range(31,-1,-1):
+	for i in range(63,-1,-1):
 		#print("i =", i)
 		await reg_write(dut, i, 0)
 
