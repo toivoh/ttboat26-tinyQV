@@ -103,7 +103,11 @@ async def test_project(dut):
 
 	nbits = [16, 8, 8, 8, 8, 16]
 
+	# Initialize all registers to zero
 	await reg_write(dut, 4*9+2, 0) # cfg
+	for i in range(31,-1,-1):
+		#print("i =", i)
+		await reg_write(dut, i, 0)
 
 	dut._log.info("Check initial PWM output")
 	await ClockCycles(dut.clk, 100)
