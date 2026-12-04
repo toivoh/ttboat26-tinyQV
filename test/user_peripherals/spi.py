@@ -59,7 +59,7 @@ async def transfer_byte(dut, spi_byte, spi_byte_in, divider=4, start_txn=True, e
 async def test_simple(dut):
     dut._log.info("Start")
 
-    # Set the clock period to 64 MHz
+    # Set the clock period to 32 MHz
     clock = Clock(dut.clk, 31.25, unit="ns")
     cocotb.start_soon(clock.start())
 
@@ -122,7 +122,7 @@ async def test_simple(dut):
 async def test_multi_byte(dut):
     dut._log.info("Start")
 
-    # Set the clock period to 64 MHz
+    # Set the clock period to 32 MHz
     clock = Clock(dut.clk, 31.25, unit="ns")
     cocotb.start_soon(clock.start())
 
@@ -218,7 +218,7 @@ async def test_multi_byte(dut):
 async def test_dc(dut):
     dut._log.info("Start")
 
-    # Set the clock period to 64 MHz
+    # Set the clock period to 32 MHz
     clock = Clock(dut.clk, 31.25, unit="ns")
     cocotb.start_soon(clock.start())
 
@@ -260,5 +260,39 @@ async def test_dc(dut):
     assert await tqv.read_reg(0) == 4
     assert await tqv.read_reg(1) == tx_data
     assert await tqv.read_reg(2) == 15
+
+    await tqv.terminate()
+
+@cocotb.test()
+async def test_queued_byte_control(dut):
+    dut._log.info("Start")
+
+    # Set the clock period to 32 MHz
+    clock = Clock(dut.clk, 31.25, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    tqv = TinyQV(dut, PERIPHERAL_NUM)
+    await tqv.reset()
+
+    # Leave time for MMIO accesses while the first byte is on the wire.
+    divider = 64
+    await tqv.write_reg(4, divider - 1)
+    await tqv.write_reg(0, 0)
+    await tqv.write_reg(1, 0xA5, False)
+    first = cocotb.start_soon(
+        transfer_byte(dut, 0xA5, 0x12, divider=divider, end_txn=False)
+    )
+
+    # Queue a byte with DC high that will release CS, then clear both flags.
+    await tqv.write_reg(0, 0xC)
+    await tqv.write_reg(1, 0x5A)
+    assert await tqv.read_reg(0) == 0xF
+    await tqv.write_reg(0, 0)
+    assert await tqv.read_reg(0) == 0x3
+
+    await first
+    await transfer_byte(dut, 0x5A, 0x34, divider=divider, start_txn=False, dc=1)
+    assert await tqv.read_reg(0) == 0
+    assert await tqv.read_reg(2) == 0x34
 
     await tqv.terminate()

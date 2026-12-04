@@ -10,6 +10,7 @@ from cocotb.triggers import ClockCycles, Timer
 from tqv import TinyQV
 
 PERIPHERAL_NUM = 2
+FREQ = 32000000
 
 # This insanity is what is recommended by the cocotb developers
 # for updating a single bit in a signal :-(
@@ -60,7 +61,7 @@ async def send_byte(dut, val, check_rts=1, rx_pin=7, rts_pin=1, bit_time=8680):
 async def test_basic(dut):
     dut._log.info("Start")
 
-    # Set the clock frequency to 64MHz
+    # Set the clock frequency to 32MHz
     clock = Clock(dut.clk, 31.25, unit="ns")
     cocotb.start_soon(clock.start())
 
@@ -144,7 +145,7 @@ async def test_divider(dut):
     await tqv.reset(initial_ui_in=0x80)
 
     for baud in (9600, 500000, 57600):
-        divider = 32000000 // baud
+        divider = FREQ // baud
         bit_time = 1000000000 // baud
         dut._log.info(f"Test {baud} baud, divider {divider}")
 
@@ -165,5 +166,36 @@ async def test_divider(dut):
             await send_byte(dut, val2, check_rts=2, bit_time=bit_time)
             assert await tqv.read_byte_reg(0) == val
             assert await tqv.read_byte_reg(0) == val2
+
+    await tqv.terminate()
+
+
+@cocotb.test()
+async def test_start_glitch(dut):
+    dut._log.info("Start")
+
+    # Set the clock frequency to 32MHz
+    clock = Clock(dut.clk, 31.25, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    tqv = TinyQV(dut, PERIPHERAL_NUM)
+    await tqv.reset(initial_ui_in=0x80)
+
+    divider = 15
+    clocks_per_bit = divider + 1
+    await tqv.write_word_reg(0x8, divider)
+
+    # Pulse RX low for one sampled clock, then wait a full frame for a false byte.
+    await ClockCycles(dut.clk, 1, rising=False)
+    dut.uart_rx.value = 0
+    await ClockCycles(dut.clk, 1, rising=False)
+    dut.uart_rx.value = 1
+    await ClockCycles(dut.clk, 10 * clocks_per_bit)
+    assert (await tqv.read_byte_reg(0x4)) & 0x2 == 0, "Start glitch set RX ready"
+
+    bit_time = 1_000_000_000 * clocks_per_bit // FREQ
+    await send_byte(dut, 0xA5, bit_time=bit_time)
+    assert (await tqv.read_byte_reg(0x4)) & 0x2 == 0x2
+    assert await tqv.read_byte_reg(0) == 0xA5
 
     await tqv.terminate()
